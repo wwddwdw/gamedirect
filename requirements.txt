@@ -3,3 +3,4 @@ uvicorn[standard]>=0.29
 anthropic>=0.116
 youtube-transcript-api>=1.0
 python-dotenv>=1.0
+yfinance>=0.2.50
