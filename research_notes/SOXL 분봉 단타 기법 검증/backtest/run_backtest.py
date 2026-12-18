@@ -98,6 +98,11 @@ def main():
     price = float(M.c[M.day == tid].mean())
     slip = 2 * SLIP_PER_SIDE / price
 
+    def slip_for(d_list):
+        """왕복 슬리피지(%)를 그 구간의 평균 가격으로 환산한다."""
+        m = np.isin(M.day, d_list)
+        return 2 * SLIP_PER_SIDE / float(M.c[m].mean()) if m.any() else slip
+
     # ---- 기준선: 그날 모든 분에 무작위로 진입했다면 방향 적중률이 얼마인가
     base = {}
     for d in range(len(days)):
@@ -129,11 +134,14 @@ def main():
             T2["exit_time"] = M.df.index[T2["xi"].to_numpy()].strftime("%Y-%m-%d %H:%M")
             all_trades.append(T2)
         row = dict(id=s["id"], name=s["name"], family=s["family"], src=s["src"], tf=s["tf"], desc=s["desc"], skipped=skipped)
-        for scope, dsel in (("t", [tid]), ("o", [d for d in range(len(days)) if d != tid])):
+        for scope, dsel in (("t", [tid]), ("o", [d for d in range(len(days)) if d != tid]), ("a", list(range(len(days))))):
+            if not dsel:
+                continue
+            slip_s = slip_for(dsel)
             for wname, (lo, hi) in WINDOWS.items():
                 sub = T[(T["day"].isin(dsel)) & (T["tod"] >= lo) & (T["tod"] < hi)] if len(T) else T
                 for cname, com in COMMISSIONS.items():
-                    sm = bt.summarize(sub, cost=slip + 2 * com)
+                    sm = bt.summarize(sub, cost=slip_s + 2 * com)
                     tag = {"수수료 0%": "c0", "수수료 0.07%": "c7", "수수료 0.25%": "c25"}[cname]
                     for k in ("n", "win", "total", "avg", "pf", "mdd"):
                         row[f"{scope}_{wname}_{tag}_{k}"] = sm.get(k, np.nan)
@@ -149,9 +157,11 @@ def main():
                             row[f"{scope}_{wname}_basehit"] = exp
                             row[f"{scope}_{wname}_p"] = binom_p(sm["hit"] * sm["n"], sm["n"], exp)
                             # 날짜별 순수익(일 단위 일관성)
-                            r = sub["ret"] - slip
+                            r = sub["ret"] - slip_s - 2 * COMMISSIONS["수수료 0.07%"]
                             by = r.groupby(sub["day"]).sum()
                             row[f"{scope}_{wname}_posdays"] = float((by > 0).mean())
+                            row[f"{scope}_{wname}_worstday"] = float(by.min())
+                            row[f"{scope}_{wname}_bestday"] = float(by.max())
         rows.append(row)
 
     R = pd.DataFrame(rows)
