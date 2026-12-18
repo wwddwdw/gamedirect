@@ -197,7 +197,10 @@ def build(F, long=None, short=None, stop="swing5", rr=2.0, target_pct=None, targ
             sv = np.asarray(stop_arr[0] if side == 1 else stop_arr[1], float)
         elif stop.startswith("swing"):
             n = int(stop[5:])
-            sv = rmin(F.l, n) if side == 1 else rmax(F.h, n)
+            # 그날 봉만으로 계산한다. 날짜를 넘겨 계산하면 개장 직후의 손절가가 전날 봉(밤사이 갭 건너편)에 걸린다.
+            ser = pd.Series(np.asarray(F.l if side == 1 else F.h, float)).groupby(np.asarray(F.day))
+            roll = ser.rolling(n, min_periods=1)
+            sv = (roll.min() if side == 1 else roll.max()).reset_index(level=0, drop=True).sort_index().to_numpy()
         elif stop.startswith("atr"):
             sv = F.c - side * float(stop[3:]) * a
         elif stop == "bar":
