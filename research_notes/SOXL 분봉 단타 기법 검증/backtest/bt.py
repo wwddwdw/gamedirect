@@ -135,9 +135,10 @@ def add_context(frames: dict, rth: pd.DataFrame, pre: pd.DataFrame, daily: pd.Da
         tr = pd.concat([dd["high"] - dd["low"], (dd["high"] - pc).abs(), (dd["low"] - pc).abs()], axis=1).max(axis=1)
         atr14 = tr.rolling(14).mean().shift(1)  # 전일까지의 14일 ATR
         info["datr"] = atr14.reindex(info.index)
-        # 일봉 자료가 있으면 전일 고저종을 일봉 기준으로 보강 (표본 첫날용)
-        for col, src in (("pdc", "close"), ("pdh", "high"), ("pdl", "low")):
-            info[col] = info[col].fillna(dd[src].shift(1).reindex(info.index))
+        # 일봉 자료가 있으면 전일 고가·저가·종가·거래량은 일봉(공식 값)을 우선한다.
+        # 분봉이 하루를 다 덮지 못하는 날(자료 첫날, 일부만 받은 날)에도 값이 맞게 된다.
+        for col, src in (("pdc", "close"), ("pdh", "high"), ("pdl", "low"), ("pdvol", "volume")):
+            info[col] = dd[src].shift(1).reindex(info.index).fillna(info[col])
     else:
         info["datr"] = np.nan
     info["gap"] = info["dopen"] / info["pdc"] - 1

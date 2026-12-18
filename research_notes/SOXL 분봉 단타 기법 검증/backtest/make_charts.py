@@ -1,9 +1,10 @@
 """검증일 차트와 기법 비교 그림을 만든다.
 
 사용법:
-    python3 -I make_charts.py <결과 폴더> <그림 저장 폴더> <글꼴 폴더> [기법 id,기법 id,...]
+    python3 -I make_charts.py <결과 폴더> <그림 저장 폴더> <글꼴 폴더> [기법 id,기법 id,...|-] [자료 설명 한 줄] [--target-only]
 
-네 번째 인자를 주면 그 기법들의 진입·청산을 차트에 표시한다. 없으면 검증일 개장 후 90분 순수익 상위 4개.
+네 번째 인자를 주면 그 기법들의 진입·청산을 차트에 표시한다. 없거나 "-"이면 검증일 개장 후 90분 순수익 상위 4개.
+다섯 번째 인자는 그림 아래에 붙일 자료 설명(출처·한계)이다. --target-only 는 다른 날과의 비교 그림을 만들지 않는다.
 """
 from __future__ import annotations
 
@@ -36,6 +37,16 @@ def setup_fonts(font_dir):
         "axes.grid": True, "grid.color": GRID, "grid.linewidth": 0.8, "axes.axisbelow": True,
         "figure.facecolor": "white", "axes.facecolor": "white", "savefig.facecolor": "white",
     })
+
+
+CAPTION = ""
+
+
+def footnote(fig, ax):
+    """그림 아래에 자료 설명을 붙인다 (그림만 따로 돌아다녀도 한계가 함께 가도록)."""
+    if CAPTION:
+        ax.annotate(CAPTION, xy=(0, 0), xycoords="axes fraction", xytext=(0, -42), textcoords="offset points",
+                    ha="left", va="top", fontsize=8.5, color=INK2)
 
 
 def tod_label(m):
@@ -79,12 +90,13 @@ def chart_day(g, meta, path):
     ax.set_ylabel("가격 (달러)")
     ax.legend(loc="lower left", bbox_to_anchor=(0, 1.0), ncol=2, frameon=False, borderaxespad=0.2)
     chg = meta["close"] / meta["open"] - 1
-    ax.set_title(f"{meta['symbol']} {meta['target']} 정규장 1분봉: 시가 {meta['open']:.2f} → 종가 {meta['close']:.2f} ({chg * 100:+.1f}%)",
+    ax.set_title(f"{meta['symbol']} {meta['target']} 정규장 1분봉: 시가 {meta['open']:.2f} → 마지막 봉 {meta['close']:.2f} ({chg * 100:+.1f}%)",
                  loc="left", fontsize=13, fontweight="bold", pad=30)
     av.bar(g["tod"], g["volume"] / 1e6, width=0.8, color=MUTED)
     av.set_ylabel("거래량 (백만 주)")
     av.set_xlabel("뉴욕 시각")
     time_axis(av, 0, int(g["tod"].max()))
+    footnote(fig, av)
     fig.savefig(path, dpi=200, bbox_inches="tight")
     plt.close(fig)
 
@@ -104,13 +116,15 @@ def chart_signals(g, meta, TD, R, ids, path, hi=120):
         for _, x in t.iterrows():
             c = BLUE if x["side"] == 1 else ORANGE
             x1 = min(x["tod"] + x["held"], hi)
-            ax.plot([x["tod"], x1], [x["entry"], x["exit"]], color=c, lw=2, solid_capstyle="round", zorder=2)
+            # 청산이 그림 범위를 넘으면 범위 끝의 가격까지만 선을 긋는다
+            y1 = x["exit"] if x["tod"] + x["held"] <= hi else float(gg["close"].iloc[-1])
+            ax.plot([x["tod"], x1], [x["entry"], y1], color=c, lw=2, solid_capstyle="round", zorder=2)
             ax.scatter([x["tod"]], [x["entry"]], marker="^" if x["side"] == 1 else "v", s=70, color=c, edgecolor="white", linewidth=1.5, zorder=4)
             if x["tod"] + x["held"] <= hi:
                 ax.scatter([x1], [x["exit"]], marker="o", s=34, facecolor="white", edgecolor=INK, linewidth=1.3, zorder=3)
         k = len(t)
         net = (t["ret"] - meta["slip_roundtrip"] - 2 * 0.0007).sum() if k else 0.0
-        ax.set_title(f"{r['name']} — 거래 {k}건, 순수익 {net * 100:+.2f}% (수수료 0.07%)", loc="left", fontsize=11, fontweight="bold")
+        ax.set_title(f"{r['name']} — 이 구간에 진입한 거래 {k}건, 순수익 {net * 100:+.2f}% (수수료 0.07%)", loc="left", fontsize=11, fontweight="bold")
         ax.set_ylabel("가격 (달러)")
     handles = [
         Line2D([], [], color=MUTED, lw=1.5, label="1분봉 종가"),
@@ -123,6 +137,7 @@ def chart_signals(g, meta, TD, R, ids, path, hi=120):
                      ha="left", va="bottom", fontsize=13, fontweight="bold")
     axes[-1].set_xlabel("뉴욕 시각")
     time_axis(axes[-1], 0, hi, 15)
+    footnote(fig, axes[-1])
     fig.savefig(path, dpi=200, bbox_inches="tight")
     plt.close(fig)
     return True
@@ -162,6 +177,7 @@ def chart_rank(R, meta, path, win="open90", top=15, bottom=10):
     ax.set_xlabel("검증일 순수익 합계 (%, 슬리피지 왕복 2센트 + 수수료 편도 0.07%)")
     wname = "개장 후 90분에 진입한 거래" if win == "open90" else "정규장 전체"
     ax.set_title(f"{meta['symbol']} {meta['target']} {wname}: 기법별 순수익 (거래 {MIN_N}건 이상, 괄호는 거래 수)", loc="left", fontsize=12, fontweight="bold", pad=10)
+    footnote(fig, ax)
     fig.savefig(path, dpi=200, bbox_inches="tight")
     plt.close(fig)
     return True
@@ -197,7 +213,11 @@ def chart_consistency(R, meta, path, win="open90", min_other=10):
 
 
 def main():
-    out_dir, fig_dir, font_dir = sys.argv[1], sys.argv[2], sys.argv[3]
+    global CAPTION
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    target_only = "--target-only" in sys.argv
+    out_dir, fig_dir, font_dir = args[0], args[1], args[2]
+    CAPTION = args[4] if len(args) > 4 else ""
     os.makedirs(fig_dir, exist_ok=True)
     setup_fonts(font_dir)
     meta = json.load(open(os.path.join(out_dir, "meta.json"), encoding="utf-8"))
@@ -207,8 +227,8 @@ def main():
     tdp = os.path.join(out_dir, "trades_target_day.csv")
     TD = pd.read_csv(tdp) if os.path.exists(tdp) else pd.DataFrame(columns=["id", "tod", "held", "side", "entry", "exit", "ret"])
     g = load_day(out_dir, meta)
-    if len(sys.argv) > 4:
-        ids = sys.argv[4].split(",")
+    if len(args) > 3 and args[3] != "-":
+        ids = args[3].split(",")
     else:
         n = R["t_open90_c0_n"].fillna(0)
         ids = R[(n >= MIN_N) & ~R["id"].str.startswith("base_")].sort_values("t_open90_c7_total", ascending=False)["id"].head(4).tolist()
@@ -219,7 +239,7 @@ def main():
     for win in ("open90", "full"):
         if chart_rank(R, meta, os.path.join(fig_dir, f"chart_rank_{win}.png"), win):
             made.append(f"chart_rank_{win}.png")
-        if meta["n_days"] > 1 and chart_consistency(R, meta, os.path.join(fig_dir, f"chart_consistency_{win}.png"), win):
+        if not target_only and meta["n_days"] > 1 and chart_consistency(R, meta, os.path.join(fig_dir, f"chart_consistency_{win}.png"), win):
             made.append(f"chart_consistency_{win}.png")
     print("made:", ", ".join(made))
 

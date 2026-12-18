@@ -1,7 +1,9 @@
 """run_backtest.py 결과(results.csv, trades.csv, meta.json)를 한국어 표로 정리한다.
 
 사용법:
-    python3 -I analyze.py <결과 폴더> <저장할 .md 경로>
+    python3 -I analyze.py <결과 폴더> <저장할 .md 경로> [자료 설명 .md] [--target-only]
+
+--target-only 를 주면 검증일 외의 날 표를 만들지 않는다 (다른 날 자료가 온전하지 않을 때).
 """
 from __future__ import annotations
 
@@ -71,7 +73,10 @@ def rank_table(R, scope, win, sort_key, min_n, top=None, ascending=False):
 
 
 def main():
-    out_dir, md_path = sys.argv[1], sys.argv[2]
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    target_only = "--target-only" in sys.argv
+    out_dir, md_path = args[0], args[1]
+    note_path = args[2] if len(args) > 2 else None
     R = pd.read_csv(os.path.join(out_dir, "results.csv"))
     meta = json.load(open(os.path.join(out_dir, "meta.json"), encoding="utf-8"))
     tp = os.path.join(out_dir, "trades.csv")
@@ -79,12 +84,14 @@ def main():
     err = R[R["error"].notna()] if "error" in R else R.iloc[0:0]
     R = R[R["error"].isna()] if "error" in R else R
     slip = meta["slip_roundtrip"]
-    n_other = meta["n_days"] - 1
+    n_other = 0 if target_only else meta["n_days"] - 1
     L = []
     A = L.append
 
     A(f"# {meta['symbol']} {meta['target']} 1분봉 검증 결과\n")
     A("이 파일은 `backtest/run_backtest.py`와 `backtest/analyze.py`가 만든 계산 결과다. 숫자는 모두 코드 출력에서 왔다.\n")
+    if note_path and os.path.exists(note_path):
+        A(open(note_path, encoding="utf-8").read().strip() + "\n")
 
     # ---------- 1. 검증일 요약
     A("## 1. 검증일 요약\n")
@@ -98,7 +105,7 @@ def main():
         ["정규장 거래량", f"{meta['volume']:,.0f}주"],
         ["프리장 고가 / 저가", f"{meta['pmh']:.2f} / {meta['pml']:.2f}" if meta.get("pmh") else "자료 없음"],
         ["1분봉 평균 ATR(14)", pct(meta["atr1_mean_pct"], 3, False)],
-        ["자료 기간", f"{meta['first_day']} ~ {meta['last_day']} ({meta['n_days']}거래일, 검증일 외 {n_other}일)"],
+        ["자료 기간", f"{meta['first_day']} ~ {meta['last_day']} ({meta['n_days']}거래일, 비교에 쓴 다른 날 {n_other}일)"],
         ["검증한 기법 수", f"{len(R)}개 (오류 {len(err)}개 제외)"],
         ["가정한 슬리피지", f"편도 1센트 (왕복 {pct(slip, 3, False)})"],
     ]
@@ -162,8 +169,9 @@ def main():
                         "비용 전 수익 합", "순수익 합 (0.07%)", "거래당 순수익", "수익 난 날 비율", "최대 낙폭"], rows) + "\n")
 
     # ---------- 6. 양쪽에서 살아남은 기법
-    A("## 검증일과 다른 날 양쪽에서 통한 기법\n")
-    for win, title in (("open90", "개장 후 90분"), ("full", "정규장 전체")):
+    if n_other > 0:
+        A("## 검증일과 다른 날 양쪽에서 통한 기법\n")
+    for win, title in ((("open90", "개장 후 90분"), ("full", "정규장 전체")) if n_other > 0 else ()):
         t_n, o_n = col(R, "t", win, "c0_n").fillna(0), col(R, "o", win, "c0_n").fillna(0)
         t_ex = col(R, "t", win, "hit") - col(R, "t", win, "basehit")
         o_ex = col(R, "o", win, "hit") - col(R, "o", win, "basehit")

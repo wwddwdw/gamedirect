@@ -1066,7 +1066,7 @@ def big_candle_pb(F):
     sigs = []
     for i in range(20, n - 1):
         b = F.c[i] - F.o[i]
-        if np.isnan(a[i]) or np.isnan(vm[i]) or F.v[i] < 2 * vm[i] or abs(b) < 2.5 * a[i]:
+        if b == 0 or np.isnan(a[i]) or np.isnan(vm[i]) or F.v[i] < 2 * vm[i] or abs(b) < 2.5 * a[i]:
             continue
         side = 1 if b > 0 else -1
         for j in range(i + 2, min(i + 11, n)):
