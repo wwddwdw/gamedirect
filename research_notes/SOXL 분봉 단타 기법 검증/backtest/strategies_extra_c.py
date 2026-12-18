@@ -84,7 +84,7 @@ def daily_from_frame(F):
     def calc():
         g = pd.DataFrame({"o": F.o, "h": F.h, "l": F.l, "c": F.c}).groupby(F.day)
         bad = ~full_day(F)  # 중간부터 받은 날은 일봉으로 쓰지 않는다
-        out = [g["o"].first().to_numpy(float), g["h"].max().to_numpy(float), g["l"].min().to_numpy(float), g["c"].last().to_numpy(float)]
+        out = [np.array(x, float) for x in (g["o"].first(), g["h"].max(), g["l"].min(), g["c"].last())]  # 복사본(쓰기 가능)
         for x in out:
             x[bad] = np.nan
         return tuple(out)

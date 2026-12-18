@@ -22,7 +22,33 @@ def sigset(frames, s, limit_1m):
         if j < limit_1m:
             out.add((j, g.side, round(float(g.stop), 4) if not np.isnan(g.stop) else None,
                      round(float(g.target), 4) if not np.isnan(g.target) else None))
-    return out
+    # 청산 신호·추적 손절선 배열도 경계 이전 구간을 함께 비교한다
+    keep = np.asarray(F.end1) < limit_1m
+    arrs = {}
+    for name in ("exit_long", "exit_short", "trail_long", "trail_short"):
+        a = getattr(plan, name, None)
+        if a is not None:
+            arrs[name] = np.asarray(a, float)[keep]
+    return out, arrs
+
+
+def arr_diff(a, b):
+    """두 실행의 청산·추적 배열이 다른 곳을 설명하는 문자열 목록."""
+    msgs = []
+    for name in sorted(set(a) | set(b)):
+        if name not in a or name not in b:
+            msgs.append(f"{name}: present in only one run")
+            continue
+        x, y = a[name], b[name]
+        if len(x) != len(y):
+            msgs.append(f"{name}: length {len(x)} vs {len(y)}")
+            continue
+        with np.errstate(invalid="ignore"):
+            same = np.isclose(x, y, rtol=1e-6, atol=1e-6, equal_nan=True)
+        if not same.all():
+            i = int(np.argmin(same))
+            msgs.append(f"{name}: {int((~same).sum())} bars differ, first at frame bar {i} (full {x[i]}, cut {y[i]})")
+    return msgs
 
 
 def main():
@@ -72,12 +98,15 @@ def main():
             except Exception as exc:
                 bad.append((s["id"], frac, f"error on full data: {exc!r}"))
                 continue
-            b = cut_sets[s["id"]]
+            a, a_arr = a
+            b, b_arr = cut_sets[s["id"]]
             if a != b:
-                d1, d2 = sorted(a - b)[:3], sorted(b - a)[:3]
+                d1, d2 = sorted(a - b, key=repr)[:3], sorted(b - a, key=repr)[:3]
                 bad.append((s["id"], frac, f"{len(a ^ b)} differing signals; only-full {d1}; only-cut {d2}"))
+            for m in arr_diff(a_arr, b_arr):
+                bad.append((s["id"], frac, m))
     if not bad:
-        print(f"OK: {len(st.REG)} strategies, no look-ahead differences")
+        print(f"OK: {len(st.REG)} strategies, no look-ahead differences (entry signals, exit and trail arrays)")
     for b in bad:
         print("DIFF", *b)
 

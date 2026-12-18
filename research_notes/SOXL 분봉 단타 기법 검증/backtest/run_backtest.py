@@ -74,7 +74,13 @@ def binom_p(k, n, p):
     if n == 0 or not (0 < p < 1):
         return float("nan")
     k = int(math.floor(k + 1e-9))
-    return float(sum(math.comb(n, i) * p**i * (1 - p) ** (n - i) for i in range(k, n + 1)))
+    # 로그 공간에서 더한다 (거래가 1,000건을 넘으면 조합 수가 float 범위를 넘는다)
+    lp, lq = math.log(p), math.log(1 - p)
+    logs = [math.lgamma(n + 1) - math.lgamma(i + 1) - math.lgamma(n - i + 1) + i * lp + (n - i) * lq for i in range(k, n + 1)]
+    if not logs:
+        return 0.0
+    m = max(logs)
+    return float(min(1.0, math.exp(m) * sum(math.exp(x - m) for x in logs)))
 
 
 def main():
